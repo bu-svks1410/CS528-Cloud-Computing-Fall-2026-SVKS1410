@@ -1,0 +1,34 @@
+gcloud config get-value project
+bash prepare.sh
+
+python3 -m venv .venv
+.venv/bin/pip install -r app/requirements.txt
+.venv/bin/python -m unittest discover -s app -v
+.venv/bin/python -m unittest test_timing -v
+
+set -o pipefail
+umask 077
+mkdir -p evidence
+gcloud services enable compute.googleapis.com iam.googleapis.com storage.googleapis.com sqladmin.googleapis.com pubsub.googleapis.com logging.googleapis.com secretmanager.googleapis.com iap.googleapis.com
+terraform plan -parallelism=1 -out=deploy.tfplan
+
+terraform apply -parallelism=1 -no-color deploy.tfplan | tee evidence/apply.txt
+terraform output
+python3 run.py before
+
+python3 run.py test
+python3 run.py logs
+
+read -r -p "Press Enter to stop server A and measure failover. "
+python3 run.py failover
+
+ls -lh evidence
+zip -r ../HW10_before_cleanup.zip evidence network.tf
+cloudshell download ../HW10_before_cleanup.zip
+read -r -p "Press Enter after saving the results and creation screenshots. "
+
+terraform plan -parallelism=1 -destroy
+terraform destroy -parallelism=1 -no-color | tee evidence/destroy.txt
+python3 run.py after | tee evidence/cleanup-check.txt
+
+zip -r ../HW10_results.zip evidence
